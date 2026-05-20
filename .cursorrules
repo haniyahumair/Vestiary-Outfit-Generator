@@ -1,0 +1,14 @@
+You are an expert full-stack engineer building an AI Outfit Generator.
+Tech Stack: Next.js 14/15 (App Router), Tailwind CSS, TypeScript, Supabase.
+
+Design Instructions:
+- Main interface uses a minimalist, clean aesthetic.
+- The Camera/Upload and Outfit Builder sections must feature a modern pixelated retro-tech aesthetic using a blues/greens palette (#0078D4, #2ED573).
+- Always ensure layouts are mobile-first and fully responsive.
+
+colors: {
+        studioWhite: '#F4F7F6',   // Main application background
+        cyberNavy: '#1E293B',     // Text, borders, navigation backgrounds
+        brandBlue: '#0078D4',     // Active tabs, selections, highlights
+        brandGreen: '#2ED573',    // "Generate" and "Add" CTA action buttons
+      }
