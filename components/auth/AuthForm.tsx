@@ -52,7 +52,7 @@ export function AuthForm() {
           password,
         });
         if (signInError) throw signInError;
-        router.push("/success");
+        router.push("/profile");
         router.refresh();
         return;
       }
@@ -77,7 +77,7 @@ export function AuthForm() {
         avatar_url: avatarUrl,
       });
 
-      router.push("/success");
+      router.push("/profile");
       router.refresh();
     } catch (err) {
       setError(formatAuthError(err));
