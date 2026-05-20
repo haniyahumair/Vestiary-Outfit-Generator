@@ -1,26 +1,47 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import Image from "next/image";
 import { VestiaryLogo } from "@/components/brand/VestiaryLogo";
+import { formatAuthError } from "@/lib/auth-error";
+import { ensureSessionAfterSignUp } from "@/lib/ensure-session";
+import { saveProfile } from "@/lib/save-profile";
 import { supabase } from "@/lib/supabase";
+import { uploadAvatar } from "@/lib/upload-avatar";
 
 export type AuthMode = "login" | "register";
 
 export function AuthForm() {
   const router = useRouter();
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [mode, setMode] = useState<AuthMode>("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [bio, setBio] = useState("");
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+
+  function handleAvatarChange(file: File | null) {
+    setAvatarFile(file);
+    if (avatarPreview) URL.revokeObjectURL(avatarPreview);
+    setAvatarPreview(file ? URL.createObjectURL(file) : null);
+  }
+
+  function resetRegisterFields() {
+    setDisplayName("");
+    setBio("");
+    handleAvatarChange(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  }
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setLoading(true);
     setError(null);
-    setMessage(null);
 
     const isLogin = mode === "login";
 
@@ -31,7 +52,7 @@ export function AuthForm() {
           password,
         });
         if (signInError) throw signInError;
-        router.push("/");
+        router.push("/success");
         router.refresh();
         return;
       }
@@ -41,24 +62,25 @@ export function AuthForm() {
         password,
       });
       if (signUpError) throw signUpError;
+      if (!data.user) throw new Error("Sign up failed. Please try again.");
 
-      // Profile row is created by DB trigger; upsert when session exists immediately
-      if (data.user && data.session) {
-        const { error: profileError } = await supabase.from("profiles").upsert(
-          { id: data.user.id, email: data.user.email ?? email },
-          { onConflict: "id" },
-        );
-        if (profileError) throw profileError;
+      await ensureSessionAfterSignUp(email, password, data.session);
+
+      let avatarUrl: string | null = null;
+      if (avatarFile) {
+        avatarUrl = await uploadAvatar(data.user.id, avatarFile);
       }
 
-      if (data.session) {
-        router.push("/");
-        router.refresh();
-      } else {
-        setMessage("Check your email to confirm your account, then log in.");
-      }
+      await saveProfile(data.user.id, {
+        display_name: displayName.trim() || email.split("@")[0],
+        bio: bio.trim() || null,
+        avatar_url: avatarUrl,
+      });
+
+      router.push("/success");
+      router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong");
+      setError(formatAuthError(err));
     } finally {
       setLoading(false);
     }
@@ -90,7 +112,7 @@ export function AuthForm() {
           onClick={() => {
             setMode("login");
             setError(null);
-            setMessage(null);
+            resetRegisterFields();
           }}
           className={[
             "flex-1 border-r-[3px] border-cyber-navy py-3 font-pixel text-xs font-bold uppercase tracking-wide transition-colors sm:text-sm",
@@ -108,7 +130,6 @@ export function AuthForm() {
           onClick={() => {
             setMode("register");
             setError(null);
-            setMessage(null);
           }}
           className={[
             "flex-1 py-3 font-pixel text-xs font-bold uppercase tracking-wide transition-colors sm:text-sm",
@@ -127,14 +148,6 @@ export function AuthForm() {
           className="mt-4 border-[2px] border-cyber-navy bg-red-50 px-3 py-2 font-body text-xs text-red-700"
         >
           {error}
-        </p>
-      )}
-      {message && (
-        <p
-          role="status"
-          className="mt-4 border-[2px] border-cyber-navy bg-brand-green/15 px-3 py-2 font-body text-xs text-cyber-navy"
-        >
-          {message}
         </p>
       )}
 
@@ -181,6 +194,103 @@ export function AuthForm() {
             className={inputClass}
           />
         </div>
+
+        {!isLogin && (
+          <>
+            <div>
+              <label
+                htmlFor="displayName"
+                className="mb-1.5 block font-body text-xs font-medium text-cyber-navy/60"
+              >
+                Display name
+              </label>
+              <input
+                id="displayName"
+                name="displayName"
+                type="text"
+                disabled={loading}
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                placeholder="Your name"
+                className={inputClass}
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="bio"
+                className="mb-1.5 block font-body text-xs font-medium text-cyber-navy/60"
+              >
+                Bio
+              </label>
+              <textarea
+                id="bio"
+                name="bio"
+                rows={3}
+                disabled={loading}
+                value={bio}
+                onChange={(e) => setBio(e.target.value)}
+                placeholder="A line about your style…"
+                className={`${inputClass} resize-none`}
+              />
+            </div>
+
+            <div>
+              <span className="mb-1.5 block font-body text-xs font-medium text-cyber-navy/60">
+                Avatar
+              </span>
+              <div className="flex items-center gap-4">
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => fileInputRef.current?.click()}
+                  className={[
+                    "relative flex h-20 w-20 shrink-0 items-center justify-center",
+                    "border-[3px] border-cyber-navy bg-brand-green/10",
+                    "font-pixel text-[8px] uppercase text-cyber-navy/50",
+                    "hover:bg-brand-green/20 disabled:opacity-60",
+                  ].join(" ")}
+                >
+                  {avatarPreview ? (
+                    <Image
+                      src={avatarPreview}
+                      alt="Avatar preview"
+                      fill
+                      className="object-cover"
+                      unoptimized
+                    />
+                  ) : (
+                    "Upload"
+                  )}
+                </button>
+                <div className="font-body text-xs text-cyber-navy/60">
+                  <p>Optional profile photo</p>
+                  <p className="mt-1">JPEG, PNG, or WebP</p>
+                  {avatarFile && (
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={() => handleAvatarChange(null)}
+                      className="mt-2 font-semibold text-brand-green hover:underline"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+              </div>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="sr-only"
+                disabled={loading}
+                onChange={(e) =>
+                  handleAvatarChange(e.target.files?.[0] ?? null)
+                }
+              />
+            </div>
+          </>
+        )}
 
         <button
           type="submit"
